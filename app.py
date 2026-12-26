@@ -1,78 +1,58 @@
+"""Chainlit chatbot with conversation state scoped to each user session."""
+
 import os
-import json
-from dotenv import load_dotenv
+from pathlib import Path
+
 import chainlit as cl
-from litellm import completion
+from dotenv import load_dotenv
+from litellm import acompletion
 
-# ─────────────────────────────────────────────
-# 🔐 Load API Key from Environment Variables
-# ─────────────────────────────────────────────
-load_dotenv()
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-
+load_dotenv(Path(__file__).with_name(".env"), override=False, interpolate=False)
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 if not GEMINI_API_KEY:
-    raise ValueError("❌ GEMINI_API_KEY is missing in .env file.")
+    raise RuntimeError("Set GEMINI_API_KEY before starting the chatbot.")
 
-# ─────────────────────────────────────────────
-# 💬 Chat Start Event
-# ─────────────────────────────────────────────
+
 @cl.on_chat_start
 async def start_chat():
-    """Initialize user session when chat starts."""
     cl.user_session.set("chat_history", [])
     await cl.Message(
         content="✨ Welcome to the **Sohail's AI Assistant** — your intelligent companion! How can I assist you today?"
     ).send()
 
 
-# ─────────────────────────────────────────────
-# 📩 Message Handler
-# ─────────────────────────────────────────────
 @cl.on_message
 async def handle_message(message: cl.Message):
-    """Handle incoming user messages and generate AI responses."""
-    
-    # Temporary "thinking..." response
+    """Only retain successful turns. Never print or write the conversation to disk."""
+    if not message.content.strip():
+        await cl.Message(content="Please enter a message.").send()
+        return
+
     msg = cl.Message(content="🤖 Thinking...")
     await msg.send()
-
-    # Get chat history
     history = cl.user_session.get("chat_history") or []
-    history.append({"role": "user", "content": message.content})
-
+    messages = [*history, {"role": "user", "content": message.content}]
     try:
-        # Generate response using LiteLLM
-        response = completion(
+        response = await acompletion(
             model="gemini/gemini-2.0-flash",
             api_key=GEMINI_API_KEY,
-            messages=history
+            messages=messages,
+            timeout=30,
         )
+        reply = response.choices[0].message.content
+        if not reply:
+            raise ValueError("No text returned")
+    except Exception:  # noqa: BLE001 - keep all SDK exceptions inside the provider boundary.
+        # SDK errors can contain request details, including credentials.
+        msg.content = "The assistant is temporarily unavailable. Please try again."
+    else:
+        msg.content = reply
+        cl.user_session.set(
+            "chat_history", [*messages, {"role": "assistant", "content": reply}]
+        )
+    await msg.update()
 
-        # Extract content
-        assistant_reply = response.choices[0].message.content
 
-        # Update message and history
-        msg.content = assistant_reply
-        await msg.update()
-        history.append({"role": "assistant", "content": assistant_reply})
-        cl.user_session.set("chat_history", history)
-
-        # Log for debugging
-        print(f"🧑‍💻 User: {message.content}")
-        print(f"🤖 Assistant: {assistant_reply}")
-
-    except Exception as e:
-        msg.content = f"⚠️ Error: {str(e)}"
-        await msg.update()
-        print(f"❌ Error: {str(e)}")
-
-# ─────────────────────────────────────────────
-# 🛑 Chat End Event
-# ─────────────────────────────────────────────
 @cl.on_chat_end
-async def save_chat_history():
-    """Save the chat history to a file at the end of the session."""
-    history = cl.user_session.get("chat_history") or []
-    with open("chat_history.json", "w") as f:
-        json.dump(history, f, indent=2)
-    print("✅ Chat history saved to chat_history.json")
+async def clear_chat_history():
+    cl.user_session.set("chat_history", [])
