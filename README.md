@@ -2,6 +2,14 @@
 
 A Chainlit assistant that sends the current conversation to Gemini through LiteLLM. Conversation history stays in the current session and is cleared on chat end. The app does not write a shared transcript.
 
+[![CI](https://github.com/Sohail-AI-Architect/chainlit_chatbot/actions/workflows/ci.yml/badge.svg)](https://github.com/Sohail-AI-Architect/chainlit_chatbot/actions/workflows/ci.yml) ![Python](https://img.shields.io/badge/Python-155e75) ![Chainlit](https://img.shields.io/badge/Chainlit-155e75)
+
+## What to try
+
+Compare a follow-up message in the same conversation with a new session. Only use text you are comfortable sharing with the provider.
+
+[Inspect CI runs](https://github.com/Sohail-AI-Architect/chainlit_chatbot/actions)
+
 ## Local configuration
 
 Set `GEMINI_API_KEY` in the server environment. For development, copy
